@@ -36,3 +36,7 @@ lerna-debug.log*
 *.sln
 *.sw?
 Thumbs.db
+
+# CSTD Sentinel AI Final Prototype runtime & Wrangler
+final-prototype/data/
+.wrangler/
