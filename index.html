@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CSTD Sentinel AI — Cybersecurity Operations Platform</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- Login View -->
+    <div id="login-view" class="login-shell">
+      <div class="login-card">
+        <div class="brand-row">
+          <div class="brand-mark">S</div>
+          <div>
+            <h1>CSTD Sentinel AI</h1>
+            <p class="muted">Cyber Threat Detection &amp; Data Mining Platform</p>
+          </div>
+        </div>
+
+        <form id="login-form" class="stack">
+          <label class="field">
+            <span>Operator ID</span>
+            <input id="login-user" type="text" placeholder="e.g. Sentinel_Admin" autocomplete="username" required />
+          </label>
+          <label class="field">
+            <span>Passkey</span>
+            <input id="login-pass" type="password" placeholder="Enter operator passkey" autocomplete="current-password" required />
+          </label>
+          <p id="login-error" class="error-text hidden"></p>
+          <button type="submit" class="btn btn-primary btn-full">Sign In to Command Center</button>
+          <div class="divider-row"><span>or</span></div>
+          <button id="demo-login-btn" type="button" class="btn btn-ghost btn-full">
+            Instant Demo Access (Restricted Read-Only)
+          </button>
+        </form>
+
+        <form id="twofa-form" class="stack hidden">
+          <div class="pill pill-info" style="align-self:flex-start">2FA Verification Required</div>
+          <p class="muted" style="margin:0;font-size:13px">
+            Enter the 6-digit time-based OTP from your authenticator app to complete sign-in.
+          </p>
+          <label class="field">
+            <span>6-Digit Verification Code</span>
+            <input id="twofa-code" type="text" inputmode="numeric" maxlength="6" pattern="\d{6}" placeholder="000000" required />
+          </label>
+          <p id="twofa-error" class="error-text hidden"></p>
+          <button type="submit" class="btn btn-primary btn-full">Verify &amp; Enter Command Center</button>
+          <button id="twofa-back-btn" type="button" class="btn btn-ghost btn-full">Back to Sign In</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- Main App Shell -->
+    <div id="app-view" class="app-shell hidden">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="menu-toggle" class="icon-btn mobile-only" aria-label="Toggle menu">☰</button>
+          <div class="brand-mark small">S</div>
+          <div class="topbar-brand-text">
+            <div class="topbar-title">CSTD Sentinel AI <span class="version-tag">SOC</span></div>
+            <div class="topbar-sub">Cyber Threat Detection &amp; Data Mining Studio</div>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <span id="status-pill" class="pill pill-ok">System Normal</span>
+          <span id="role-pill" class="pill pill-info hidden">READ-ONLY DEMO</span>
+          <div class="desktop-actions">
+            <button id="back-btn" class="btn btn-ghost btn-sm">← Back</button>
+            <button id="lockdown-btn" class="btn btn-danger-outline btn-sm">Emergency Lockdown</button>
+            <button id="reset-btn" class="btn btn-ghost btn-sm">Reset</button>
+            <button id="logout-btn" class="btn btn-ghost btn-sm">Sign Out</button>
+          </div>
+          <div class="mobile-actions-wrap mobile-only">
+            <button id="mobile-actions-btn" class="icon-btn" aria-label="More actions" aria-expanded="false">⋮</button>
+            <div id="mobile-actions-menu" class="mobile-actions-menu hidden">
+              <button id="m-back-btn" class="menu-action-item">← Back</button>
+              <button id="m-lockdown-btn" class="menu-action-item danger">Emergency Lockdown</button>
+              <button id="m-reset-btn" class="menu-action-item">Reset Stream</button>
+              <button id="m-logout-btn" class="menu-action-item">Sign Out</button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
+
+      <div class="workspace">
+        <aside id="sidebar" class="sidebar">
+          <nav id="nav-list" class="nav-list"></nav>
+          <div class="sidebar-footer">
+            <div class="kv"><span>Operator</span><strong id="operator-name">—</strong></div>
+            <div class="kv"><span>Role</span><strong id="operator-role">—</strong></div>
+            <div class="kv"><span>ML Engine</span><strong class="accent-text">7 Models Ready</strong></div>
+          </div>
+        </aside>
+
+        <main id="main-content" class="main-content"></main>
+      </div>
+    </div>
+
+    <script src="./ml-engine.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>
