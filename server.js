@@ -2,11 +2,14 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const totp = require('./totp');
 
 const PORT = Number(process.env.PORT) || 8080;
 const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
+const AUTH_STORE_PATH = path.join(DATA_DIR, 'auth.json');
+const TOTP_ISSUER = 'CSTD Sentinel AI';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -30,66 +33,83 @@ function verifyPassword(password, salt, expectedHash) {
   return crypto.timingSafeEqual(derived, expected);
 }
 
-// RFC 6238 TOTP (30s window, 6 digits) - secret stays strictly server-side
-function generateTOTP(secret, stepOffset = 0) {
-  const counter = Math.floor(Date.now() / 1000 / 30) + stepOffset;
-  const buf = Buffer.alloc(8);
-  buf.writeBigUInt64BE(BigInt(counter));
-  const hmac = crypto.createHmac('sha1', Buffer.from(secret, 'utf8')).update(buf).digest();
-  const offset = hmac[hmac.length - 1] & 0x0f;
-  const code =
-    ((hmac[offset] & 0x7f) << 24) |
-    ((hmac[offset + 1] & 0xff) << 16) |
-    ((hmac[offset + 2] & 0xff) << 8) |
-    (hmac[offset + 3] & 0xff);
-  return String(code % 1000000).padStart(6, '0');
-}
-
-function verifyTOTP(secret, token) {
-  const clean = String(token || '').trim();
-  if (!/^\d{6}$/.test(clean)) return false;
-  for (const offset of [-1, 0, 1]) {
-    const expected = generateTOTP(secret, offset);
-    if (crypto.timingSafeEqual(Buffer.from(clean), Buffer.from(expected))) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function isValidIP(ip) {
   const ipv4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
   const ipv6 = /^[0-9a-fA-F:]{2,39}$/;
   return ipv4.test(ip) || (ip.includes(':') && ipv6.test(ip));
 }
 
-// --- User Directory (salted scrypt hashes; secrets never sent to client) ---
+function loadAuthStore() {
+  try {
+    if (fs.existsSync(AUTH_STORE_PATH)) {
+      return JSON.parse(fs.readFileSync(AUTH_STORE_PATH, 'utf8'));
+    }
+  } catch {
+    // Fallback to defaults if auth store is corrupted
+  }
+  return {};
+}
+
+function saveAuthStore() {
+  try {
+    if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+    const snapshot = {};
+    for (const [key, user] of USERS.entries()) {
+      snapshot[key] = {
+        twoFactorEnabled: user.twoFactorEnabled,
+        totpSecret: user.totpSecret,
+      };
+    }
+    fs.writeFileSync(AUTH_STORE_PATH, JSON.stringify(snapshot, null, 2), 'utf8');
+  } catch (err) {
+    console.error('Failed to persist auth store:', err.message);
+  }
+}
+
+// --- User Directory (salted scrypt hashes; secrets never sent to client except during explicit 2FA setup) ---
 const USERS = new Map();
-function registerUser(username, password, role, twoFactorEnabled, totpSecret) {
+const persistedAuth = loadAuthStore();
+
+function registerUser(username, password, role, twoFactorEnabled, defaultTotpSecret) {
+  const key = username.toLowerCase();
+  const saved = persistedAuth[key];
   const salt = crypto.randomBytes(16).toString('hex');
-  USERS.set(username.toLowerCase(), {
+  const resolvedSecret =
+    saved && saved.totpSecret && totp.isValidBase32(saved.totpSecret)
+      ? saved.totpSecret
+      : defaultTotpSecret;
+  const resolved2FA =
+    saved && typeof saved.twoFactorEnabled === 'boolean'
+      ? saved.twoFactorEnabled
+      : twoFactorEnabled;
+
+  USERS.set(key, {
     username,
     role,
     salt,
     passwordHash: hashPassword(password, salt),
-    twoFactorEnabled,
-    totpSecret,
+    twoFactorEnabled: resolved2FA,
+    totpSecret: resolvedSecret,
+    pendingTotpSecret: null,
+    lastUsedTotpStep: null,
   });
 }
 
+const adminEnvSecret = process.env.SENTINEL_ADMIN_TOTP;
 registerUser(
   'Sentinel_Admin',
   process.env.SENTINEL_ADMIN_PASS || 'CyberSecureAdmin2026!#',
   'SOC_COMMANDER',
   true,
-  process.env.SENTINEL_ADMIN_TOTP || 'SENTINEL_SOC_TOTP_SECRET_2026'
+  totp.isValidBase32(adminEnvSecret) ? adminEnvSecret.toUpperCase() : 'SENTINELSOCADMIN26TOTPSECRETAAAA'
 );
+const hunterEnvSecret = process.env.SENTINEL_HUNTER_TOTP;
 registerUser(
   'Threat_Hunter',
   process.env.SENTINEL_HUNTER_PASS || 'HunterOps2026!#',
   'THREAT_HUNTER',
   true,
-  process.env.SENTINEL_HUNTER_TOTP || 'SENTINEL_HUNTER_TOTP_2026'
+  totp.isValidBase32(hunterEnvSecret) ? hunterEnvSecret.toUpperCase() : 'SENTINELHUNTER26TOTPSECRETAAAAAA'
 );
 registerUser(
   'Demo_Viewer',
@@ -325,9 +345,17 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 401, { error: '2FA challenge expired. Please sign in again.' });
         }
         const user = USERS.get(challenge.username.toLowerCase());
-        if (!user || !verifyTOTP(user.totpSecret, body.code)) {
-          return sendJson(res, 401, { error: 'Invalid 6-digit TOTP verification code.' });
+        if (!user || !user.totpSecret) {
+          return sendJson(res, 401, { error: 'TOTP secret not configured for this operator.' });
         }
+        const check = totp.verifyTOTP(user.totpSecret, body.code, {
+          window: 1,
+          lastUsedStep: user.lastUsedTotpStep,
+        });
+        if (!check.valid) {
+          return sendJson(res, 401, { error: check.reason || 'Invalid 6-digit TOTP verification code.' });
+        }
+        user.lastUsedTotpStep = check.step;
         pending2FA.delete(body.challengeId);
         const session = createSession(user);
         return sendJson(
@@ -401,7 +429,92 @@ const server = http.createServer(async (req, res) => {
         );
       }
 
-      // 6. Toggle 2FA
+      // 6. Google Authenticator 2FA Setup (Generate Base32 secret + otpauth:// URI + QR SVG)
+      if (urlPath === '/api/auth/2fa/setup' && req.method === 'POST') {
+        if (!session.permissions.canManageAuth) {
+          return sendJson(res, 403, { error: 'Demo accounts cannot configure Google Authenticator.' });
+        }
+        const user = USERS.get(session.username.toLowerCase());
+        const secret = totp.generateSecret(20);
+        user.pendingTotpSecret = secret;
+        const otpauthUri = totp.buildOtpAuthUri({
+          issuer: TOTP_ISSUER,
+          account: user.username,
+          secret,
+        });
+        const qrSvg = totp.generateQrSvg(otpauthUri);
+        return sendJson(res, 200, {
+          secret,
+          formattedSecret: totp.formatSecretForDisplay(secret),
+          otpauthUri,
+          qrSvg,
+          issuer: TOTP_ISSUER,
+          account: user.username,
+          algorithm: 'SHA1',
+          digits: 6,
+          period: 30,
+        });
+      }
+
+      // 6b. Google Authenticator 2FA Enable (Verify 6-digit code from app before activating)
+      if (urlPath === '/api/auth/2fa/enable' && req.method === 'POST') {
+        if (!session.permissions.canManageAuth) {
+          return sendJson(res, 403, { error: 'Demo accounts cannot modify 2FA settings.' });
+        }
+        const body = await readJsonBody(req);
+        const user = USERS.get(session.username.toLowerCase());
+        const targetSecret = user.pendingTotpSecret || user.totpSecret;
+        if (!targetSecret) {
+          return sendJson(res, 400, { error: 'Start Google Authenticator setup first.' });
+        }
+        const check = totp.verifyTOTP(targetSecret, body.code, { window: 1 });
+        if (!check.valid) {
+          return sendJson(res, 401, {
+            error: check.reason || 'Invalid 6-digit code. Ensure Google Authenticator is synced.',
+          });
+        }
+        user.totpSecret = targetSecret;
+        user.pendingTotpSecret = null;
+        user.twoFactorEnabled = true;
+        user.lastUsedTotpStep = check.step;
+        session.twoFactorEnabled = true;
+        saveAuthStore();
+        return sendJson(res, 200, {
+          twoFactor: true,
+          message: 'Google Authenticator 2FA verified and enabled.',
+        });
+      }
+
+      // 6c. Google Authenticator 2FA Disable (Requires current 6-digit code)
+      if (urlPath === '/api/auth/2fa/disable' && req.method === 'POST') {
+        if (!session.permissions.canManageAuth) {
+          return sendJson(res, 403, { error: 'Demo accounts cannot modify 2FA settings.' });
+        }
+        const body = await readJsonBody(req);
+        const user = USERS.get(session.username.toLowerCase());
+        if (user.twoFactorEnabled && user.totpSecret) {
+          const check = totp.verifyTOTP(user.totpSecret, body.code, {
+            window: 1,
+            lastUsedStep: user.lastUsedTotpStep,
+          });
+          if (!check.valid) {
+            return sendJson(res, 401, {
+              error: check.reason || 'Enter a valid 6-digit Google Authenticator code to disable 2FA.',
+            });
+          }
+          user.lastUsedTotpStep = check.step;
+        }
+        user.twoFactorEnabled = false;
+        user.pendingTotpSecret = null;
+        session.twoFactorEnabled = false;
+        saveAuthStore();
+        return sendJson(res, 200, {
+          twoFactor: false,
+          message: 'Google Authenticator 2FA disabled.',
+        });
+      }
+
+      // 6d. Toggle 2FA (legacy fallback)
       if (urlPath === '/api/auth/toggle-2fa' && req.method === 'POST') {
         if (!session.permissions.canManageAuth) {
           return sendJson(res, 403, { error: 'Demo accounts cannot modify 2FA settings.' });
@@ -409,6 +522,7 @@ const server = http.createServer(async (req, res) => {
         const user = USERS.get(session.username.toLowerCase());
         user.twoFactorEnabled = !user.twoFactorEnabled;
         session.twoFactorEnabled = user.twoFactorEnabled;
+        saveAuthStore();
         return sendJson(res, 200, { twoFactor: user.twoFactorEnabled });
       }
 
