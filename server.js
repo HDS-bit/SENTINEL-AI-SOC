@@ -6,6 +6,11 @@ const totp = require('./totp');
 
 const PORT = Number(process.env.PORT) || 8080;
 const ROOT = __dirname;
+const PUBLIC_DIR = path.join(ROOT, 'public');
+const STATIC_ROOT =
+  process.env.UI_MODE !== 'clean' && fs.existsSync(path.join(PUBLIC_DIR, 'index.html'))
+    ? PUBLIC_DIR
+    : ROOT;
 const DATA_DIR = path.join(ROOT, 'data');
 const STORE_PATH = path.join(DATA_DIR, 'store.json');
 const AUTH_STORE_PATH = path.join(DATA_DIR, 'auth.json');
@@ -665,9 +670,9 @@ const server = http.createServer(async (req, res) => {
 
   // Static File Serving
   const relPath = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
-  const filePath = path.resolve(ROOT, relPath);
+  const filePath = path.resolve(STATIC_ROOT, relPath);
 
-  if (!filePath.startsWith(ROOT) || filePath.startsWith(DATA_DIR)) {
+  if (!filePath.startsWith(STATIC_ROOT) || filePath.startsWith(DATA_DIR)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
@@ -680,7 +685,10 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Cache-Control': 'no-store',
+    });
     res.end(data);
   });
 });

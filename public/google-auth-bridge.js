@@ -1,0 +1,433 @@
+(() => {
+  const style = document.createElement('style');
+  style.textContent = `
+    #ga-gate {
+      position: fixed; inset: 0; z-index: 9999;
+      background: radial-gradient(circle at 20% 10%, rgba(34,211,238,0.10), transparent 45%),
+                  radial-gradient(circle at 80% 90%, rgba(168,85,247,0.12), transparent 45%),
+                  rgba(2, 6, 23, 0.96);
+      backdrop-filter: blur(10px);
+      display: grid; place-items: center; padding: 20px;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      color: #e2e8f0;
+    }
+    .ga-card {
+      width: 100%; max-width: 420px;
+      background: #0f172a; border: 1px solid #1e293b;
+      border-radius: 16px; padding: 24px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+    }
+    .ga-modal-backdrop {
+      position: fixed; inset: 0; z-index: 9998;
+      background: rgba(2, 6, 23, 0.8); backdrop-filter: blur(6px);
+      display: grid; place-items: center; padding: 20px;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      color: #e2e8f0;
+    }
+    .ga-modal {
+      width: 100%; max-width: 560px;
+      background: #0f172a; border: 1px solid #334155;
+      border-radius: 16px; padding: 24px;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+    }
+    .ga-pill-btn {
+      position: fixed; right: 16px; bottom: 16px; z-index: 9990;
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 9px 14px; border-radius: 999px;
+      background: rgba(15, 23, 42, 0.92); color: #e2e8f0;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      font-size: 12px; font-weight: 600; cursor: pointer;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.45);
+      backdrop-filter: blur(8px);
+    }
+    .ga-pill-btn:hover { border-color: #38bdf8; background: #1e293b; }
+    .ga-input {
+      width: 100%; box-sizing: border-box;
+      padding: 10px 12px; border-radius: 10px;
+      background: #020617; border: 1px solid #334155;
+      color: #f8fafc; font-size: 13px; outline: none;
+    }
+    .ga-input:focus { border-color: #22d3ee; }
+    .ga-btn {
+      padding: 10px 14px; border-radius: 10px; border: 1px solid #334155;
+      background: #1e293b; color: #f8fafc; font-size: 13px; font-weight: 600;
+      cursor: pointer;
+    }
+    .ga-btn:hover:not(:disabled) { background: #334155; }
+    .ga-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .ga-btn-primary {
+      background: linear-gradient(135deg, #06b6d4, #6366f1); border-color: transparent;
+    }
+    .ga-btn-primary:hover:not(:disabled) { filter: brightness(1.08); background: linear-gradient(135deg, #06b6d4, #6366f1); }
+    .ga-btn-danger { border-color: rgba(248,113,113,0.45); color: #fca5a5; background: rgba(127,29,29,0.25); }
+    .ga-qr-wrap {
+      width: 176px; height: 176px; padding: 10px;
+      background: #fff; border-radius: 12px; flex-shrink: 0;
+    }
+    .ga-qr-wrap svg { width: 100%; height: 100%; display: block; }
+    .ga-err { color: #f87171; font-size: 12px; margin-top: 8px; }
+    .ga-ok { color: #34d399; font-size: 12px; margin-top: 8px; }
+  `;
+  document.head.appendChild(style);
+
+  let currentUser = null;
+  let pendingChallengeId = null;
+
+  async function api(url, opts = {}) {
+    const res = await fetch(url, {
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+      ...opts,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    return data;
+  }
+
+  function esc(str) {
+    return String(str ?? '').replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+  }
+
+  function removeGate() {
+    const gate = document.getElementById('ga-gate');
+    if (gate) gate.remove();
+    ensureFloatingButton();
+  }
+
+  function renderGate() {
+    let gate = document.getElementById('ga-gate');
+    if (!gate) {
+      gate = document.createElement('div');
+      gate.id = 'ga-gate';
+      document.body.appendChild(gate);
+    }
+    const existingBtn = document.getElementById('ga-floating-btn');
+    if (existingBtn) existingBtn.remove();
+
+    gate.innerHTML = `
+      <div class="ga-card">
+        <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px">
+          <div style="width:40px;height:40px;border-radius:10px;display:grid;place-items:center;background:linear-gradient(135deg,rgba(34,211,238,0.2),rgba(168,85,247,0.25));border:1px solid rgba(34,211,238,0.45);color:#22d3ee;font-weight:800;font-size:18px">S</div>
+          <div style="flex:1">
+            <div style="font-weight:700;font-size:16px">CSTD Sentinel AI</div>
+            <div style="font-size:12px;color:#94a3b8">Backend Auth &amp; Google Authenticator TOTP</div>
+          </div>
+          <button id="ga-gate-close" type="button" class="ga-btn" style="padding:6px 10px">✕</button>
+        </div>
+
+        <form id="ga-login-form" style="display:grid;gap:12px">
+          <div>
+            <label style="display:block;font-size:12px;color:#94a3b8;margin-bottom:4px">Operator ID</label>
+            <input id="ga-user" class="ga-input" type="text" placeholder="Sentinel_Admin" autocomplete="username" required />
+          </div>
+          <div>
+            <label style="display:block;font-size:12px;color:#94a3b8;margin-bottom:4px">Passkey</label>
+            <input id="ga-pass" class="ga-input" type="password" placeholder="Enter operator passkey" autocomplete="current-password" required />
+          </div>
+          <div id="ga-login-err" class="ga-err" style="display:none"></div>
+          <button type="submit" class="ga-btn ga-btn-primary">Sign In to Command Center</button>
+          <button id="ga-demo-btn" type="button" class="ga-btn">Instant Demo Access (Read-Only)</button>
+        </form>
+
+        <form id="ga-2fa-form" style="display:none;gap:12px">
+          <div style="display:inline-block;align-self:start;padding:4px 10px;border-radius:999px;background:rgba(168,85,247,0.18);border:1px solid rgba(168,85,247,0.45);color:#d8b4fe;font-size:11px;font-weight:700">GOOGLE AUTHENTICATOR REQUIRED</div>
+          <p style="margin:0;font-size:12.5px;color:#94a3b8">
+            Open <strong>Google Authenticator</strong> and enter the 6-digit TOTP code for <strong>CSTD Sentinel AI</strong>.
+          </p>
+          <div>
+            <label style="display:block;font-size:12px;color:#94a3b8;margin-bottom:4px">6-Digit TOTP Code</label>
+            <input id="ga-totp-code" class="ga-input" type="text" inputmode="numeric" maxlength="6" pattern="\\d{6}" placeholder="000000" autocomplete="one-time-code" style="font-family:monospace;font-size:18px;letter-spacing:0.25em;text-align:center" required />
+          </div>
+          <div id="ga-2fa-err" class="ga-err" style="display:none"></div>
+          <button type="submit" class="ga-btn ga-btn-primary">Verify &amp; Enter Command Center</button>
+          <button id="ga-back-btn" type="button" class="ga-btn">Back to Sign In</button>
+        </form>
+      </div>
+    `;
+
+    const loginForm = document.getElementById('ga-login-form');
+    const twofaForm = document.getElementById('ga-2fa-form');
+    const loginErr = document.getElementById('ga-login-err');
+    const twofaErr = document.getElementById('ga-2fa-err');
+    document.getElementById('ga-gate-close').onclick = () => removeGate();
+
+    loginForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      loginErr.style.display = 'none';
+      try {
+        const res = await api('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({
+            username: document.getElementById('ga-user').value.trim(),
+            password: document.getElementById('ga-pass').value,
+          }),
+        });
+        if (res.requires2FA) {
+          pendingChallengeId = res.challengeId;
+          loginForm.style.display = 'none';
+          twofaForm.style.display = 'grid';
+          document.getElementById('ga-totp-code').focus();
+          return;
+        }
+        currentUser = res.user;
+        removeGate();
+      } catch (err) {
+        loginErr.textContent = err.message;
+        loginErr.style.display = 'block';
+      }
+    });
+
+    twofaForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      twofaErr.style.display = 'none';
+      try {
+        const res = await api('/api/auth/verify-2fa', {
+          method: 'POST',
+          body: JSON.stringify({
+            challengeId: pendingChallengeId,
+            code: document.getElementById('ga-totp-code').value.trim(),
+          }),
+        });
+        pendingChallengeId = null;
+        currentUser = res.user;
+        removeGate();
+      } catch (err) {
+        twofaErr.textContent = err.message;
+        twofaErr.style.display = 'block';
+      }
+    });
+
+    document.getElementById('ga-back-btn').addEventListener('click', () => {
+      pendingChallengeId = null;
+      twofaForm.style.display = 'none';
+      loginForm.style.display = 'grid';
+      twofaErr.style.display = 'none';
+    });
+
+    document.getElementById('ga-demo-btn').addEventListener('click', async () => {
+      loginErr.style.display = 'none';
+      try {
+        const res = await api('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ demo: true }),
+        });
+        currentUser = res.user;
+        removeGate();
+      } catch (err) {
+        loginErr.textContent = err.message;
+        loginErr.style.display = 'block';
+      }
+    });
+  }
+
+  function ensureFloatingButton() {
+    let btn = document.getElementById('ga-floating-btn');
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.id = 'ga-floating-btn';
+      btn.className = 'ga-pill-btn';
+      btn.addEventListener('click', () => {
+        if (currentUser) openSettingsModal();
+        else renderGate();
+      });
+      document.body.appendChild(btn);
+    }
+    updateFloatingButton();
+  }
+
+  function updateFloatingButton() {
+    const btn = document.getElementById('ga-floating-btn');
+    if (btn) {
+      if (currentUser) {
+        btn.innerHTML = `<span>🔐</span><span>Google Auth (${currentUser.twoFactor ? '2FA On' : '2FA Off'})</span>`;
+      } else {
+        btn.innerHTML = `<span>🔐</span><span>Google Auth TOTP</span>`;
+      }
+    }
+  }
+
+  function openSettingsModal() {
+    let backdrop = document.getElementById('ga-modal-backdrop');
+    if (backdrop) backdrop.remove();
+    backdrop = document.createElement('div');
+    backdrop.id = 'ga-modal-backdrop';
+    backdrop.className = 'ga-modal-backdrop';
+    document.body.appendChild(backdrop);
+
+    let setupData = null;
+    let disableMode = false;
+    let msg = { type: '', text: '' };
+
+    const renderModal = () => {
+      const readOnly = Boolean(currentUser?.permissions?.readOnly);
+      let bodyHtml = '';
+
+      if (setupData) {
+        bodyHtml = `
+          <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start;margin-top:12px">
+            <div class="ga-qr-wrap">${setupData.qrSvg}</div>
+            <div style="flex:1;min-width:220px;display:grid;gap:10px">
+              <div style="font-size:13px;font-weight:600">1. Scan QR in Google Authenticator</div>
+              <div style="font-size:11.5px;color:#94a3b8">Or enter this Base32 key manually:</div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:#020617;border:1px solid #334155;border-radius:8px;font-family:monospace;font-size:12px;word-break:break-all">
+                <span>${esc(setupData.formattedSecret)}</span>
+                <button id="ga-copy-secret" type="button" class="ga-btn" style="padding:4px 8px;font-size:11px">Copy</button>
+              </div>
+              <div style="font-size:13px;font-weight:600;margin-top:4px">2. Enter 6-Digit Code to Activate</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <input id="ga-setup-code" class="ga-input" type="text" inputmode="numeric" maxlength="6" placeholder="000000" style="width:140px;font-family:monospace;font-size:16px;letter-spacing:0.2em;text-align:center" />
+                <button id="ga-enable-confirm" type="button" class="ga-btn ga-btn-primary">Verify &amp; Activate</button>
+                <button id="ga-setup-cancel" type="button" class="ga-btn">Cancel</button>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (disableMode) {
+        bodyHtml = `
+          <div style="margin-top:12px;display:grid;gap:10px">
+            <div style="font-size:12.5px;color:#94a3b8">Enter your current 6-digit Google Authenticator code to disable 2FA:</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <input id="ga-disable-code" class="ga-input" type="text" inputmode="numeric" maxlength="6" placeholder="000000" style="width:140px;font-family:monospace;font-size:16px;letter-spacing:0.2em;text-align:center" />
+              <button id="ga-disable-confirm" type="button" class="ga-btn ga-btn-danger">Confirm Disable</button>
+              <button id="ga-disable-cancel" type="button" class="ga-btn">Cancel</button>
+            </div>
+          </div>
+        `;
+      } else {
+        bodyHtml = `
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px">
+            <button id="ga-start-setup" type="button" class="ga-btn ga-btn-primary" ${readOnly ? 'disabled title="Disabled in Demo mode"' : ''}>
+              ${currentUser?.twoFactor ? 'Re-link / Rotate Authenticator Key' : 'Set Up Google Authenticator'}
+            </button>
+            ${currentUser?.twoFactor ? `<button id="ga-start-disable" type="button" class="ga-btn ga-btn-danger" ${readOnly ? 'disabled title="Disabled in Demo mode"' : ''}>Disable 2FA</button>` : ''}
+            <button id="ga-logout-btn" type="button" class="ga-btn" style="margin-left:auto">Sign Out</button>
+          </div>
+        `;
+      }
+
+      backdrop.innerHTML = `
+        <div class="ga-modal">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div>
+              <div style="font-weight:700;font-size:16px">Google Authenticator &amp; Backend TOTP</div>
+              <div style="font-size:12px;color:#94a3b8">Operator: <strong>${esc(currentUser?.name)}</strong> (${esc(currentUser?.role)}) &middot; 2FA: <strong style="color:${currentUser?.twoFactor ? '#34d399' : '#fbbf24'}">${currentUser?.twoFactor ? 'Enabled' : 'Disabled'}</strong></div>
+            </div>
+            <button id="ga-close-modal" type="button" class="ga-btn" style="padding:6px 10px">✕</button>
+          </div>
+          ${bodyHtml}
+          ${msg.text ? `<div class="${msg.type === 'ok' ? 'ga-ok' : 'ga-err'}">${esc(msg.text)}</div>` : ''}
+        </div>
+      `;
+
+      document.getElementById('ga-close-modal').onclick = () => backdrop.remove();
+      backdrop.onclick = (e) => { if (e.target === backdrop) backdrop.remove(); };
+
+      const startBtn = document.getElementById('ga-start-setup');
+      if (startBtn) {
+        startBtn.onclick = async () => {
+          msg = { type: '', text: '' };
+          try {
+            setupData = await api('/api/auth/2fa/setup', { method: 'POST' });
+            renderModal();
+          } catch (err) {
+            msg = { type: 'err', text: err.message };
+            renderModal();
+          }
+        };
+      }
+
+      const copyBtn = document.getElementById('ga-copy-secret');
+      if (copyBtn && setupData) {
+        copyBtn.onclick = async () => {
+          await navigator.clipboard.writeText(setupData.secret).catch(() => {});
+          msg = { type: 'ok', text: 'Base32 secret copied to clipboard.' };
+          renderModal();
+        };
+      }
+
+      const enableBtn = document.getElementById('ga-enable-confirm');
+      if (enableBtn) {
+        enableBtn.onclick = async () => {
+          const code = document.getElementById('ga-setup-code').value.trim();
+          try {
+            const res = await api('/api/auth/2fa/enable', {
+              method: 'POST',
+              body: JSON.stringify({ code }),
+            });
+            currentUser.twoFactor = res.twoFactor;
+            setupData = null;
+            msg = { type: 'ok', text: res.message || 'Google Authenticator 2FA enabled.' };
+            updateFloatingButton();
+            renderModal();
+          } catch (err) {
+            msg = { type: 'err', text: err.message };
+            renderModal();
+          }
+        };
+      }
+
+      const cancelSetup = document.getElementById('ga-setup-cancel');
+      if (cancelSetup) cancelSetup.onclick = () => { setupData = null; msg = { type: '', text: '' }; renderModal(); };
+
+      const startDisable = document.getElementById('ga-start-disable');
+      if (startDisable) startDisable.onclick = () => { disableMode = true; msg = { type: '', text: '' }; renderModal(); };
+
+      const confirmDisable = document.getElementById('ga-disable-confirm');
+      if (confirmDisable) {
+        confirmDisable.onclick = async () => {
+          const code = document.getElementById('ga-disable-code').value.trim();
+          try {
+            const res = await api('/api/auth/2fa/disable', {
+              method: 'POST',
+              body: JSON.stringify({ code }),
+            });
+            currentUser.twoFactor = res.twoFactor;
+            disableMode = false;
+            msg = { type: 'ok', text: res.message || '2FA disabled.' };
+            updateFloatingButton();
+            renderModal();
+          } catch (err) {
+            msg = { type: 'err', text: err.message };
+            renderModal();
+          }
+        };
+      }
+
+      const cancelDisable = document.getElementById('ga-disable-cancel');
+      if (cancelDisable) cancelDisable.onclick = () => { disableMode = false; msg = { type: '', text: '' }; renderModal(); };
+
+      const logoutBtn = document.getElementById('ga-logout-btn');
+      if (logoutBtn) {
+        logoutBtn.onclick = async () => {
+          await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
+          currentUser = null;
+          backdrop.remove();
+          renderGate();
+        };
+      }
+    };
+
+    renderModal();
+  }
+
+  window.addEventListener('sentinel-auth-changed', (e) => {
+    if (e.detail) {
+      currentUser = e.detail;
+      ensureFloatingButton();
+    }
+  });
+
+  (async () => {
+    try {
+      const res = await api('/api/auth/session');
+      if (res.authenticated && res.user) {
+        currentUser = res.user;
+      }
+    } catch {
+      // Not signed in yet
+    }
+    ensureFloatingButton();
+  })();
+})();
