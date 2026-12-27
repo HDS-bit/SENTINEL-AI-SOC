@@ -1,6 +1,63 @@
 (() => {
   const style = document.createElement('style');
   style.textContent = `
+    body { padding-top: 56px; }
+    #sentinel-navbar {
+      position: fixed; top: 0; left: 0; right: 0; height: 56px; z-index: 9980;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 0 18px;
+      background: rgba(2, 6, 23, 0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid #1e293b;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      color: #e2e8f0;
+    }
+    .snav-brand {
+      display: flex; align-items: center; gap: 10px; flex-shrink: 0; text-decoration: none; color: inherit;
+    }
+    .snav-logo {
+      width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+      background: linear-gradient(135deg, rgba(34,211,238,0.22), rgba(168,85,247,0.25));
+      border: 1px solid rgba(34,211,238,0.45); color: #22d3ee; font-weight: 800; font-size: 14px;
+    }
+    .snav-title { font-weight: 700; font-size: 14px; letter-spacing: 0.03em; }
+    .snav-badge {
+      font-family: monospace; font-size: 10px; padding: 2px 6px; border-radius: 6px;
+      background: rgba(34,211,238,0.14); color: #22d3ee; border: 1px solid rgba(34,211,238,0.3);
+    }
+    .snav-links {
+      display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none;
+    }
+    .snav-links::-webkit-scrollbar { display: none; }
+    .snav-link {
+      background: transparent; border: 1px solid transparent; color: #94a3b8;
+      padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600;
+      cursor: pointer; white-space: nowrap; transition: all 0.15s;
+    }
+    .snav-link:hover { color: #f8fafc; background: rgba(30,41,59,0.7); border-color: #334155; }
+    .snav-link.active { color: #22d3ee; background: rgba(34,211,238,0.12); border-color: rgba(34,211,238,0.35); }
+    .snav-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .snav-auth-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 12px; border-radius: 999px;
+      background: rgba(15, 23, 42, 0.95); color: #e2e8f0;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    }
+    .snav-auth-btn:hover { border-color: #38bdf8; background: #1e293b; }
+    .snav-menu-btn {
+      display: none; background: #0f172a; border: 1px solid #334155; color: #e2e8f0;
+      padding: 5px 9px; border-radius: 8px; font-size: 15px; cursor: pointer;
+    }
+    @media (max-width: 900px) {
+      .snav-links {
+        display: none; position: fixed; top: 56px; left: 0; right: 0;
+        flex-direction: column; align-items: stretch; gap: 4px;
+        background: rgba(2, 6, 23, 0.98); border-bottom: 1px solid #1e293b; padding: 10px 14px;
+      }
+      .snav-links.open { display: flex; }
+      .snav-menu-btn { display: inline-flex; }
+    }
     #ga-gate {
       position: fixed; inset: 0; z-index: 9999;
       background: radial-gradient(circle at 20% 10%, rgba(34,211,238,0.10), transparent 45%),
@@ -103,8 +160,6 @@
       gate.id = 'ga-gate';
       document.body.appendChild(gate);
     }
-    const existingBtn = document.getElementById('ga-floating-btn');
-    if (existingBtn) existingBtn.remove();
 
     gate.innerHTML = `
       <div class="ga-card">
@@ -222,29 +277,83 @@
     });
   }
 
-  function ensureFloatingButton() {
-    let btn = document.getElementById('ga-floating-btn');
-    if (!btn) {
-      btn = document.createElement('button');
-      btn.id = 'ga-floating-btn';
-      btn.className = 'ga-pill-btn';
-      btn.addEventListener('click', () => {
-        if (currentUser) openSettingsModal();
-        else renderGate();
-      });
-      document.body.appendChild(btn);
+  const NAV_ITEMS = [
+    { label: 'Command Center', match: 'SOC Command Center' },
+    { label: 'AI Threat', match: 'AI Threat Detection' },
+    { label: 'DB Firewall', match: 'Database Firewall' },
+    { label: 'Dataset EDA', match: 'Dataset Upload' },
+    { label: 'Data Mining', match: 'Data Mining' },
+    { label: 'User Safety', match: 'User Safety' },
+    { label: 'Forensics', match: 'Forensics' },
+  ];
+
+  function ensureNavbar() {
+    let nav = document.getElementById('sentinel-navbar');
+    if (!nav) {
+      nav = document.createElement('nav');
+      nav.id = 'sentinel-navbar';
+      nav.setAttribute('aria-label', 'Primary Navigation');
+      document.body.prepend(nav);
     }
-    updateFloatingButton();
+
+    const linksHtml = NAV_ITEMS.map(
+      (item) => `<button type="button" class="snav-link" data-nav-match="${esc(item.match)}">${esc(item.label)}</button>`
+    ).join('');
+
+    const authLabel = currentUser
+      ? `🔐 ${esc(currentUser.name)} (${currentUser.twoFactor ? '2FA On' : '2FA Off'})`
+      : '🔐 Google Auth TOTP';
+
+    nav.innerHTML = `
+      <div class="snav-brand">
+        <button id="snav-menu-toggle" type="button" class="snav-menu-btn" aria-label="Toggle navigation">☰</button>
+        <div class="snav-logo">S</div>
+        <span class="snav-title">CSTD Sentinel AI</span>
+        <span class="snav-badge">SOC</span>
+      </div>
+      <div id="snav-links" class="snav-links">${linksHtml}</div>
+      <div class="snav-right">
+        <button id="ga-floating-btn" type="button" class="snav-auth-btn">${authLabel}</button>
+      </div>
+    `;
+
+    const linksWrap = document.getElementById('snav-links');
+    document.getElementById('snav-menu-toggle').onclick = () => {
+      linksWrap.classList.toggle('open');
+    };
+
+    nav.querySelectorAll('.snav-link').forEach((btn) => {
+      btn.onclick = () => {
+        const match = btn.getAttribute('data-nav-match');
+        const sidebarButtons = Array.from(document.querySelectorAll('#root button'));
+        const target = sidebarButtons.find((b) => (b.textContent || '').includes(match));
+        if (target) {
+          target.click();
+          nav.querySelectorAll('.snav-link').forEach((x) => x.classList.remove('active'));
+          btn.classList.add('active');
+        } else {
+          renderGate();
+        }
+        linksWrap.classList.remove('open');
+      };
+    });
+
+    document.getElementById('ga-floating-btn').onclick = () => {
+      if (currentUser) openSettingsModal();
+      else renderGate();
+    };
+  }
+
+  function ensureFloatingButton() {
+    ensureNavbar();
   }
 
   function updateFloatingButton() {
     const btn = document.getElementById('ga-floating-btn');
     if (btn) {
-      if (currentUser) {
-        btn.innerHTML = `<span>🔐</span><span>Google Auth (${currentUser.twoFactor ? '2FA On' : '2FA Off'})</span>`;
-      } else {
-        btn.innerHTML = `<span>🔐</span><span>Google Auth TOTP</span>`;
-      }
+      btn.textContent = currentUser
+        ? `🔐 ${currentUser.name} (${currentUser.twoFactor ? '2FA On' : '2FA Off'})`
+        : '🔐 Google Auth TOTP';
     }
   }
 
