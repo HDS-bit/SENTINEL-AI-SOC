@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const totp = require('./totp');
+const { scanAndSanitizeDataset } = require('./dataset-sanitizer');
 
 const PORT = Number(process.env.PORT) || 8080;
 const ROOT = __dirname;
@@ -407,6 +408,18 @@ const server = http.createServer(async (req, res) => {
           { ok: true },
           { 'Set-Cookie': 'sentinel_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' }
         );
+      }
+
+      // 4b. Real Dataset Threat Scan & Clean Sanitization
+      if (urlPath === '/api/dataset/scan' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const content = String(body.content || '');
+        const filename = String(body.filename || 'dataset.csv').slice(0, 120);
+        if (!content.trim()) {
+          return sendJson(res, 400, { error: 'Dataset content cannot be empty.' });
+        }
+        const report = scanAndSanitizeDataset(content, filename);
+        return sendJson(res, 200, report);
       }
 
       // All remaining /api/ routes require authentication
