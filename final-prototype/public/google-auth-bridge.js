@@ -49,14 +49,38 @@
       display: none; background: #0f172a; border: 1px solid #334155; color: #e2e8f0;
       padding: 5px 9px; border-radius: 8px; font-size: 15px; cursor: pointer;
     }
+    #sentinel-mobile-nav { display: none; }
     @media (max-width: 900px) {
       .snav-links {
         display: none; position: fixed; top: 56px; left: 0; right: 0;
         flex-direction: column; align-items: stretch; gap: 4px;
         background: rgba(2, 6, 23, 0.98); border-bottom: 1px solid #1e293b; padding: 10px 14px;
+        z-index: 9981;
       }
       .snav-links.open { display: flex; }
       .snav-menu-btn { display: inline-flex; }
+    }
+    @media (max-width: 768px) {
+      body { padding-bottom: 66px; }
+      #sentinel-navbar { padding: 0 10px; gap: 8px; }
+      .snav-badge { display: none; }
+      .snav-title { font-size: 13px; }
+      #snav-sanitizer-btn { display: none; }
+      .snav-auth-btn { padding: 5px 10px; font-size: 11px; }
+      #sentinel-mobile-nav {
+        display: grid; grid-template-columns: repeat(5, 1fr);
+        position: fixed; bottom: 0; left: 0; right: 0; height: 60px; z-index: 9980;
+        background: rgba(2, 6, 23, 0.96); backdrop-filter: blur(12px);
+        border-top: 1px solid #1e293b; padding: 4px 4px env(safe-area-inset-bottom, 4px);
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      .smob-item {
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 2px; background: transparent; border: none; color: #94a3b8;
+        font-size: 10px; font-weight: 600; cursor: pointer; border-radius: 8px; padding: 4px 2px;
+      }
+      .smob-item span:first-child { font-size: 16px; line-height: 1; }
+      .smob-item.active, .smob-item:active { color: #22d3ee; background: rgba(34,211,238,0.12); }
     }
     #ga-gate {
       position: fixed; inset: 0; z-index: 9999;
@@ -341,6 +365,39 @@
 
     document.getElementById('snav-sanitizer-btn').onclick = () => openSanitizerModal();
     document.getElementById('ga-floating-btn').onclick = () => {
+      if (currentUser) openSettingsModal();
+      else renderGate();
+    };
+
+    let mobNav = document.getElementById('sentinel-mobile-nav');
+    if (!mobNav) {
+      mobNav = document.createElement('nav');
+      mobNav.id = 'sentinel-mobile-nav';
+      mobNav.setAttribute('aria-label', 'Mobile App Navigation');
+      document.body.appendChild(mobNav);
+    }
+    mobNav.innerHTML = `
+      <button type="button" class="smob-item" data-mob-match="SOC Command Center"><span>🛡️</span><span>SOC</span></button>
+      <button type="button" class="smob-item" data-mob-match="AI Threat Detection"><span>🤖</span><span>AI Threat</span></button>
+      <button type="button" class="smob-item" data-mob-match="Database Firewall"><span>🧱</span><span>Firewall</span></button>
+      <button type="button" class="smob-item" id="smob-sanitizer"><span>🧹</span><span>Sanitizer</span></button>
+      <button type="button" class="smob-item" id="smob-auth"><span>🔐</span><span>2FA Auth</span></button>
+    `;
+    mobNav.querySelectorAll('[data-mob-match]').forEach((btn) => {
+      btn.onclick = () => {
+        const match = btn.getAttribute('data-mob-match');
+        const target = Array.from(document.querySelectorAll('#root button')).find((b) => (b.textContent || '').includes(match));
+        if (target) {
+          target.click();
+          mobNav.querySelectorAll('.smob-item').forEach((x) => x.classList.remove('active'));
+          btn.classList.add('active');
+        } else {
+          renderGate();
+        }
+      };
+    });
+    document.getElementById('smob-sanitizer').onclick = () => openSanitizerModal();
+    document.getElementById('smob-auth').onclick = () => {
       if (currentUser) openSettingsModal();
       else renderGate();
     };
