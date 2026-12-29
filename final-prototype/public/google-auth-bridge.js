@@ -1,16 +1,19 @@
 (() => {
   const style = document.createElement('style');
   style.textContent = `
-    body { padding-top: 56px; }
     #sentinel-navbar {
       position: fixed; top: 0; left: 0; right: 0; height: 56px; z-index: 9980;
-      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      display: none; align-items: center; justify-content: space-between; gap: 12px;
       padding: 0 18px;
       background: rgba(2, 6, 23, 0.9);
       backdrop-filter: blur(12px);
       border-bottom: 1px solid #1e293b;
       font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       color: #e2e8f0;
+    }
+    #sentinel-desktop-dock {
+      position: fixed; right: 16px; bottom: 16px; z-index: 9980;
+      display: flex; align-items: center; gap: 8px;
     }
     .snav-brand {
       display: flex; align-items: center; gap: 10px; flex-shrink: 0; text-decoration: none; color: inherit;
@@ -61,8 +64,9 @@
       .snav-menu-btn { display: inline-flex; }
     }
     @media (max-width: 768px) {
-      body { padding-bottom: 66px; }
-      #sentinel-navbar { padding: 0 10px; gap: 8px; }
+      body { padding-top: 56px; padding-bottom: 66px; }
+      #sentinel-desktop-dock { display: none; }
+      #sentinel-navbar { display: flex; padding: 0 10px; gap: 8px; }
       .snav-badge { display: none; }
       .snav-title { font-size: 13px; }
       #snav-sanitizer-btn { display: none; }
@@ -401,6 +405,22 @@
       if (currentUser) openSettingsModal();
       else renderGate();
     };
+
+    let dock = document.getElementById('sentinel-desktop-dock');
+    if (!dock) {
+      dock = document.createElement('div');
+      dock.id = 'sentinel-desktop-dock';
+      document.body.appendChild(dock);
+    }
+    dock.innerHTML = `
+      <button id="sdock-sanitizer" type="button" class="snav-auth-btn" style="border-color:rgba(52,211,153,0.45);color:#6ee7b7">🧹 Dataset Sanitizer</button>
+      <button id="sdock-auth" type="button" class="snav-auth-btn">${authLabel}</button>
+    `;
+    document.getElementById('sdock-sanitizer').onclick = () => openSanitizerModal();
+    document.getElementById('sdock-auth').onclick = () => {
+      if (currentUser) openSettingsModal();
+      else renderGate();
+    };
   }
 
   function openSanitizerModal() {
@@ -559,12 +579,13 @@
   }
 
   function updateFloatingButton() {
+    const label = currentUser
+      ? `🔐 ${currentUser.name} (${currentUser.twoFactor ? '2FA On' : '2FA Off'})`
+      : '🔐 Google Auth TOTP';
     const btn = document.getElementById('ga-floating-btn');
-    if (btn) {
-      btn.textContent = currentUser
-        ? `🔐 ${currentUser.name} (${currentUser.twoFactor ? '2FA On' : '2FA Off'})`
-        : '🔐 Google Auth TOTP';
-    }
+    if (btn) btn.textContent = label;
+    const dockBtn = document.getElementById('sdock-auth');
+    if (dockBtn) dockBtn.textContent = label;
   }
 
   function openSettingsModal() {
