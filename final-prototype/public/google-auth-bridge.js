@@ -64,33 +64,13 @@
       .snav-menu-btn { display: inline-flex; }
     }
     @media (max-width: 768px) {
-      body { padding-top: 56px; padding-bottom: 68px; }
+      body { padding-top: 56px; }
       #sentinel-desktop-dock { display: none; }
-      #root aside { display: none !important; }
       #sentinel-navbar { display: flex; padding: 0 10px; gap: 6px; }
       .snav-badge { display: none; }
       .snav-title { font-size: 13px; }
       .snav-auth-btn { padding: 5px 9px; font-size: 11px; }
-      #sentinel-mobile-nav {
-        display: flex; align-items: center; gap: 4px; overflow-x: auto;
-        scrollbar-width: none; -webkit-overflow-scrolling: touch;
-        position: fixed; bottom: 0; left: 0; right: 0; height: 62px; z-index: 9980;
-        background: rgba(2, 6, 23, 0.96); backdrop-filter: blur(12px);
-        border-top: 1px solid #1e293b; padding: 4px 8px env(safe-area-inset-bottom, 4px);
-        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      }
-      #sentinel-mobile-nav::-webkit-scrollbar { display: none; }
-      .smob-item {
-        display: flex; flex-direction: column; align-items: center; justify-content: center;
-        flex: 0 0 auto; min-width: 76px;
-        gap: 2px; background: transparent; border: 1px solid transparent; color: #94a3b8;
-        font-size: 10px; font-weight: 600; cursor: pointer; border-radius: 8px; padding: 5px 8px;
-        white-space: nowrap;
-      }
-      .smob-item span:first-child { font-size: 15px; line-height: 1; }
-      .smob-item.active, .smob-item:active {
-        color: #22d3ee; background: rgba(34,211,238,0.12); border-color: rgba(34,211,238,0.3);
-      }
+      #sentinel-mobile-nav { display: none !important; }
     }
     #ga-gate {
       position: fixed; inset: 0; z-index: 9999;
