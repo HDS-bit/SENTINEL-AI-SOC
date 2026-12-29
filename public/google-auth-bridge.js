@@ -64,27 +64,33 @@
       .snav-menu-btn { display: inline-flex; }
     }
     @media (max-width: 768px) {
-      body { padding-top: 56px; padding-bottom: 66px; }
+      body { padding-top: 56px; padding-bottom: 68px; }
       #sentinel-desktop-dock { display: none; }
-      #sentinel-navbar { display: flex; padding: 0 10px; gap: 8px; }
+      #root aside { display: none !important; }
+      #sentinel-navbar { display: flex; padding: 0 10px; gap: 6px; }
       .snav-badge { display: none; }
       .snav-title { font-size: 13px; }
-      #snav-sanitizer-btn { display: none; }
-      .snav-auth-btn { padding: 5px 10px; font-size: 11px; }
+      .snav-auth-btn { padding: 5px 9px; font-size: 11px; }
       #sentinel-mobile-nav {
-        display: grid; grid-template-columns: repeat(5, 1fr);
-        position: fixed; bottom: 0; left: 0; right: 0; height: 60px; z-index: 9980;
+        display: flex; align-items: center; gap: 4px; overflow-x: auto;
+        scrollbar-width: none; -webkit-overflow-scrolling: touch;
+        position: fixed; bottom: 0; left: 0; right: 0; height: 62px; z-index: 9980;
         background: rgba(2, 6, 23, 0.96); backdrop-filter: blur(12px);
-        border-top: 1px solid #1e293b; padding: 4px 4px env(safe-area-inset-bottom, 4px);
+        border-top: 1px solid #1e293b; padding: 4px 8px env(safe-area-inset-bottom, 4px);
         font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       }
+      #sentinel-mobile-nav::-webkit-scrollbar { display: none; }
       .smob-item {
         display: flex; flex-direction: column; align-items: center; justify-content: center;
-        gap: 2px; background: transparent; border: none; color: #94a3b8;
-        font-size: 10px; font-weight: 600; cursor: pointer; border-radius: 8px; padding: 4px 2px;
+        flex: 0 0 auto; min-width: 76px;
+        gap: 2px; background: transparent; border: 1px solid transparent; color: #94a3b8;
+        font-size: 10px; font-weight: 600; cursor: pointer; border-radius: 8px; padding: 5px 8px;
+        white-space: nowrap;
       }
-      .smob-item span:first-child { font-size: 16px; line-height: 1; }
-      .smob-item.active, .smob-item:active { color: #22d3ee; background: rgba(34,211,238,0.12); }
+      .smob-item span:first-child { font-size: 15px; line-height: 1; }
+      .smob-item.active, .smob-item:active {
+        color: #22d3ee; background: rgba(34,211,238,0.12); border-color: rgba(34,211,238,0.3);
+      }
     }
     #ga-gate {
       position: fixed; inset: 0; z-index: 9999;
@@ -306,13 +312,15 @@
   }
 
   const NAV_ITEMS = [
-    { label: 'Command Center', match: 'SOC Command Center' },
-    { label: 'AI Threat', match: 'AI Threat Detection' },
-    { label: 'DB Firewall', match: 'Database Firewall' },
-    { label: 'Dataset EDA', match: 'Dataset Upload' },
-    { label: 'Data Mining', match: 'Data Mining' },
-    { label: 'User Safety', match: 'User Safety' },
-    { label: 'Forensics', match: 'Forensics' },
+    { icon: '🛡️', short: 'SOC Center', label: 'SOC Command Center', match: 'SOC Command Center' },
+    { icon: '🤖', short: 'AI Threat', label: 'AI Threat Detection', match: 'AI Threat Detection' },
+    { icon: '🧱', short: 'DB Firewall', label: 'Database Firewall', match: 'Database Firewall' },
+    { icon: '📊', short: 'Dataset EDA', label: 'Dataset Upload & Analysis', match: 'Dataset Upload & Analysis' },
+    { icon: '🧠', short: 'Data Mining', label: 'Data Mining Studio', match: 'Data Mining Studio' },
+    { icon: '🔒', short: 'File Vault', label: 'Secure File Vault', match: 'Secure File Vault' },
+    { icon: '🧪', short: 'Sandbox', label: 'Threat Payload Sandbox', match: 'Threat Payload Sandbox' },
+    { icon: '👤', short: 'User Auth', label: 'User Safety & Auth Center', match: 'User Safety & Auth Center' },
+    { icon: '🔎', short: 'Forensics', label: 'Incident Forensics & IP Ban', match: 'Incident Forensics & IP Ban' },
   ];
 
   function ensureNavbar() {
@@ -380,13 +388,9 @@
       mobNav.setAttribute('aria-label', 'Mobile App Navigation');
       document.body.appendChild(mobNav);
     }
-    mobNav.innerHTML = `
-      <button type="button" class="smob-item" data-mob-match="SOC Command Center"><span>🛡️</span><span>SOC</span></button>
-      <button type="button" class="smob-item" data-mob-match="AI Threat Detection"><span>🤖</span><span>AI Threat</span></button>
-      <button type="button" class="smob-item" data-mob-match="Database Firewall"><span>🧱</span><span>Firewall</span></button>
-      <button type="button" class="smob-item" id="smob-sanitizer"><span>🧹</span><span>Sanitizer</span></button>
-      <button type="button" class="smob-item" id="smob-auth"><span>🔐</span><span>2FA Auth</span></button>
-    `;
+    mobNav.innerHTML = NAV_ITEMS.map(
+      (item, idx) => `<button type="button" class="smob-item${idx === 0 ? ' active' : ''}" data-mob-match="${esc(item.match)}"><span>${item.icon}</span><span>${esc(item.short)}</span></button>`
+    ).join('');
     mobNav.querySelectorAll('[data-mob-match]').forEach((btn) => {
       btn.onclick = () => {
         const match = btn.getAttribute('data-mob-match');
@@ -395,16 +399,14 @@
           target.click();
           mobNav.querySelectorAll('.smob-item').forEach((x) => x.classList.remove('active'));
           btn.classList.add('active');
+          nav.querySelectorAll('.snav-link').forEach((x) => {
+            x.classList.toggle('active', x.getAttribute('data-nav-match') === match);
+          });
         } else {
           renderGate();
         }
       };
     });
-    document.getElementById('smob-sanitizer').onclick = () => openSanitizerModal();
-    document.getElementById('smob-auth').onclick = () => {
-      if (currentUser) openSettingsModal();
-      else renderGate();
-    };
 
     let dock = document.getElementById('sentinel-desktop-dock');
     if (!dock) {
