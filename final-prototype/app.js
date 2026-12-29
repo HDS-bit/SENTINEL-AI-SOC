@@ -25,6 +25,8 @@
   const state = {
     loggedIn: false,
     pendingChallengeId: null,
+    twofaSetup: null,
+    twofaDisableMode: false,
     user: {
       name: '',
       role: 'SOC_COMMANDER',
@@ -199,6 +201,8 @@
   async function enterApp(user) {
     state.user = user;
     state.loggedIn = true;
+    state.twofaSetup = null;
+    state.twofaDisableMode = false;
     loginView.classList.add('hidden');
     appView.classList.remove('hidden');
     await syncBackendState();
@@ -821,11 +825,79 @@
 
   function renderUserSafety() {
     const readOnly = state.user.permissions.readOnly;
+    let authCardBody = '';
+
+    if (state.twofaSetup) {
+      const s = state.twofaSetup;
+      authCardBody = `
+        <div class="totp-setup-grid">
+          <div class="qr-box">${s.qrSvg}</div>
+          <div class="stack">
+            <div>
+              <strong>1. Scan QR Code with Google Authenticator</strong>
+              <p class="muted" style="margin:4px 0 0;font-size:12.5px">
+                Open Google Authenticator &rarr; <strong>+</strong> &rarr; <strong>Scan a QR code</strong>, or enter the setup key manually.
+              </p>
+            </div>
+            <div>
+              <div class="muted" style="font-size:12px;margin-bottom:4px">Manual Setup Key (Base32)</div>
+              <div class="secret-key-box">
+                <span>${esc(s.formattedSecret)}</span>
+                <button id="copy-totp-secret" type="button" class="btn btn-ghost btn-sm">Copy</button>
+              </div>
+              <div class="muted" style="font-size:11.5px;margin-top:6px">
+                Issuer: <strong>${esc(s.issuer)}</strong> &middot; Account: <strong>${esc(s.account)}</strong> &middot; ${s.algorithm} / ${s.digits} digits / ${s.period}s
+              </div>
+            </div>
+            <div>
+              <div style="font-weight:600;margin-bottom:6px">2. Enter 6-Digit Code to Activate</div>
+              <div class="row" style="gap:8px;flex-wrap:wrap">
+                <input id="setup-totp-code" class="totp-code-input" type="text" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" />
+                <button id="confirm-2fa-setup" type="button" class="btn btn-primary">Verify &amp; Activate</button>
+                <button id="cancel-2fa-setup" type="button" class="btn btn-ghost">Cancel</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (state.twofaDisableMode) {
+      authCardBody = `
+        <p class="muted" style="margin:0">
+          Enter the current 6-digit code from <strong>Google Authenticator</strong> to confirm disabling 2FA.
+        </p>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <input id="disable-totp-code" class="totp-code-input" type="text" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" />
+          <button id="confirm-disable-2fa" type="button" class="btn btn-danger-outline">Confirm Disable 2FA</button>
+          <button id="cancel-disable-2fa" type="button" class="btn btn-ghost">Cancel</button>
+        </div>
+      `;
+    } else {
+      authCardBody = `
+        <p class="muted" style="margin:0">
+          Protect your operator account with RFC 6238 time-based one-time passwords (30s window, SHA-1) verified strictly on the backend.
+        </p>
+        <div class="kv">
+          <span>Authenticator App</span>
+          <span class="pill ${state.user.twoFactor ? 'pill-ok' : 'pill-warn'}">${state.user.twoFactor ? 'Google Authenticator Active' : 'Not Active'}</span>
+        </div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <button id="start-2fa-setup" class="btn btn-primary" ${readOnly ? 'disabled title="Disabled in Demo mode"' : ''}>
+            ${state.user.twoFactor ? 'Re-link / Rotate Authenticator Key' : 'Set Up Google Authenticator'}
+          </button>
+          ${
+            state.user.twoFactor
+              ? `<button id="start-disable-2fa" class="btn btn-danger-outline" ${readOnly ? 'disabled title="Disabled in Demo mode"' : ''}>Disable 2FA</button>`
+              : ''
+          }
+        </div>
+      `;
+    }
+
     return `
       <div class="page-header">
         <div>
           <h2>User Safety &amp; Auth Center</h2>
-          <p>Server-verified operator session security and two-factor authentication controls.</p>
+          <p>Server-verified operator session security and Google Authenticator (TOTP) controls.</p>
         </div>
       </div>
 
@@ -837,14 +909,18 @@
           <div class="kv"><span>Access Level</span><span class="pill ${readOnly ? 'pill-warn' : 'pill-ok'}">${readOnly ? 'Restricted Read-Only' : 'Full SOC Access'}</span></div>
           <div class="kv"><span>Session Token</span><span class="mono">${esc(state.user.session)}</span></div>
           <div class="kv"><span>2FA Status</span><span class="pill ${state.user.twoFactor ? 'pill-ok' : 'pill-warn'}">${state.user.twoFactor ? 'Enabled' : 'Disabled'}</span></div>
-          <button id="toggle-2fa" class="btn" ${readOnly ? 'disabled title="Disabled in Demo mode"' : ''}>${state.user.twoFactor ? 'Disable 2FA' : 'Enable 2FA'}</button>
         </div>
 
         <div class="card stack">
           <h3>Zero-Trust Session Controls</h3>
-          <p class="muted">Rotate your server-issued session token immediately if suspicious activity is observed. Active OTP secrets are never exposed in client UI.</p>
+          <p class="muted">Rotate your server-issued session token immediately if suspicious activity is observed. Active TOTP secrets are stored server-side only.</p>
           <button id="rotate-session" class="btn btn-primary" ${readOnly ? 'disabled title="Disabled in Demo mode"' : ''}>Rotate Session Token</button>
         </div>
+      </div>
+
+      <div class="card stack" style="margin-top:16px">
+        <h3>Google Authenticator (TOTP) Integration</h3>
+        ${authCardBody}
       </div>
     `;
   }
@@ -1138,17 +1214,96 @@
       });
     }
 
-    const toggle2fa = document.getElementById('toggle-2fa');
-    if (toggle2fa) {
-      toggle2fa.addEventListener('click', async () => {
+    const start2faSetup = document.getElementById('start-2fa-setup');
+    if (start2faSetup) {
+      start2faSetup.addEventListener('click', async () => {
         try {
-          const res = await api('/api/auth/toggle-2fa', { method: 'POST' });
+          const res = await api('/api/auth/2fa/setup', { method: 'POST' });
+          state.twofaSetup = res;
+          state.twofaDisableMode = false;
+          render();
+          const codeInput = document.getElementById('setup-totp-code');
+          if (codeInput) codeInput.focus();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    }
+
+    const copyTotpSecret = document.getElementById('copy-totp-secret');
+    if (copyTotpSecret && state.twofaSetup) {
+      copyTotpSecret.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(state.twofaSetup.secret);
+          showToast('Base32 setup key copied to clipboard.', 'success');
+        } catch {
+          showToast(`Setup Key: ${state.twofaSetup.secret}`, 'info');
+        }
+      });
+    }
+
+    const confirm2faSetup = document.getElementById('confirm-2fa-setup');
+    if (confirm2faSetup) {
+      confirm2faSetup.addEventListener('click', async () => {
+        const code = (document.getElementById('setup-totp-code')?.value || '').trim();
+        try {
+          const res = await api('/api/auth/2fa/enable', {
+            method: 'POST',
+            body: JSON.stringify({ code }),
+          });
           state.user.twoFactor = res.twoFactor;
-          showToast(`2FA ${res.twoFactor ? 'enabled' : 'disabled'} on server.`, 'success');
+          state.twofaSetup = null;
+          showToast(res.message || 'Google Authenticator 2FA enabled.', 'success');
           render();
         } catch (err) {
           showToast(err.message, 'error');
         }
+      });
+    }
+
+    const cancel2faSetup = document.getElementById('cancel-2fa-setup');
+    if (cancel2faSetup) {
+      cancel2faSetup.addEventListener('click', () => {
+        state.twofaSetup = null;
+        render();
+      });
+    }
+
+    const startDisable2fa = document.getElementById('start-disable-2fa');
+    if (startDisable2fa) {
+      startDisable2fa.addEventListener('click', () => {
+        state.twofaDisableMode = true;
+        state.twofaSetup = null;
+        render();
+        const codeInput = document.getElementById('disable-totp-code');
+        if (codeInput) codeInput.focus();
+      });
+    }
+
+    const confirmDisable2fa = document.getElementById('confirm-disable-2fa');
+    if (confirmDisable2fa) {
+      confirmDisable2fa.addEventListener('click', async () => {
+        const code = (document.getElementById('disable-totp-code')?.value || '').trim();
+        try {
+          const res = await api('/api/auth/2fa/disable', {
+            method: 'POST',
+            body: JSON.stringify({ code }),
+          });
+          state.user.twoFactor = res.twoFactor;
+          state.twofaDisableMode = false;
+          showToast(res.message || '2FA disabled.', 'success');
+          render();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    }
+
+    const cancelDisable2fa = document.getElementById('cancel-disable-2fa');
+    if (cancelDisable2fa) {
+      cancelDisable2fa.addEventListener('click', () => {
+        state.twofaDisableMode = false;
+        render();
       });
     }
 

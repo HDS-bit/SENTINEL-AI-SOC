@@ -38,13 +38,13 @@
         </form>
 
         <form id="twofa-form" class="stack hidden">
-          <div class="pill pill-info" style="align-self:flex-start">2FA Verification Required</div>
+          <div class="pill pill-info" style="align-self:flex-start">Google Authenticator Required</div>
           <p class="muted" style="margin:0;font-size:13px">
-            Enter the 6-digit time-based OTP from your authenticator app to complete sign-in.
+            Open <strong>Google Authenticator</strong> and enter the 6-digit TOTP code for <strong>CSTD Sentinel AI</strong>.
           </p>
           <label class="field">
-            <span>6-Digit Verification Code</span>
-            <input id="twofa-code" type="text" inputmode="numeric" maxlength="6" pattern="\d{6}" placeholder="000000" required />
+            <span>6-Digit Authenticator Code</span>
+            <input id="twofa-code" type="text" inputmode="numeric" maxlength="6" pattern="\d{6}" placeholder="000000" autocomplete="one-time-code" required />
           </label>
           <p id="twofa-error" class="error-text hidden"></p>
           <button type="submit" class="btn btn-primary btn-full">Verify &amp; Enter Command Center</button>
